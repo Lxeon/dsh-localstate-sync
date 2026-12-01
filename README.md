@@ -85,15 +85,16 @@ English: [docs/en.md](docs/en.md)
 
 ## 发布（维护者）
 
-发布走 GitHub Actions 的 **trusted publishing**：没有 token、没有一次性密码，靠 OIDC 直接换发布权。
+插件源就是本仓库的固定提交，不再发布 npm 包。一次「发版」= 一个代码提交 + 一份重建的索引：
 
-1. npmjs.com → 该包 → Settings → Trusted Publisher → GitHub Actions，填
-   `Organization or user: Lxeon`、`Repository: dsh-localstate-sync`、`Workflow filename: release.yml`、Environment 留空。
-2. 改 `package.json` 的 `version` → `npm run market` 重建索引 → 提交推送。
-3. 打标签并推：`git tag v0.3.2 && git push origin v0.3.2`；`.github/workflows/release.yml` 会跑自检、
-   校验 tag 与 `package.json` 一致，然后 `npm publish`，顺带生成 provenance。
+1. 改 `package.json` 的 `version`（只作标识，索引和市场展示的版本号取自它）。
+2. 提交并推送代码，记下提交号：`git rev-parse HEAD`。
+3. `npm run market` —— 索引钉到该提交（格式要求 40 位小写 hex）。
+4. 单独提交 `market/index.json` 并推送。
+5. 可选：`git tag vX.Y.Z && git push origin vX.Y.Z`，只是标记，不触发任何发布流程。
 
-手动重跑：Actions → release → Run workflow（`workflow_dispatch`）。
+索引钉的提交总比 `HEAD` 早一个提交，这不影响安装：那个提交里的代码就是完整可装的包。
+安装命令仍然是 `git+https://github.com/Lxeon/dsh-localstate-sync.git#<commit>`。
 
 ## 安装
 

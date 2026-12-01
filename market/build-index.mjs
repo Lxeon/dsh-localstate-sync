@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Regenerate market/index.json from package.json, the npm registry, and icon.svg.
+// Regenerate market/index.json from package.json, git HEAD, and icon.svg.
 //
-// A version is described by one exact source: the npm release when that version is on the
-// registry, otherwise a pinned git commit (the market format does not accept a floating
-// branch). Rebuild and push the index every time the plugin is released.
+// The plugin is distributed from this repository only: every version is described by the
+// 40-hex commit it was built from (the market format does not accept a floating branch).
+// Rebuild and push the index every time the plugin changes.
 // Run: npm run market
 //
 // Value constraints come from @deepseek-ai/dsh-plugin-market-index: an exact SemVer
@@ -30,25 +30,7 @@ const remote = String(process.env.LSYNC_REPO_URL ?? pkg.repository?.url ?? '')
 if (remote === '') throw new Error('package.json must declare repository.url, or set LSYNC_REPO_URL to the public repository')
 const icon = `data:image/svg+xml;base64,${readFileSync(join(root, 'icon.svg')).toString('base64')}`
 
-// Prefer the npm release: it is what the registry-based markets ingest, and it needs no
-// commit pin. Fall back to a pinned commit when this version is not published yet.
-async function npmRelease(name, version) {
-  const url = `https://registry.npmjs.org/${name.replace('/', '%2f')}`
-  try {
-    const response = await fetch(url, { headers: { accept: 'application/json' } })
-    if (!response.ok) return undefined
-    const doc = await response.json()
-    const published = doc.time?.[version]
-    if (typeof published !== 'string') return undefined
-    const seconds = Math.floor(Date.parse(published) / 1000)
-    if (!Number.isInteger(seconds) || seconds <= 0) return undefined
-    return { publishTimestamp: seconds, source: { type: 'npm' } }
-  } catch {
-    return undefined
-  }
-}
-
-const release = (await npmRelease(pkg.name, pkg.version)) ?? {
+const release = {
   publishTimestamp: gitTimestamp,
   source: { type: 'git', url: `${remote}.git`, commit },
 }
@@ -97,5 +79,5 @@ const index = {
 const out = join(root, 'market', 'index.json')
 writeFileSync(out, `${JSON.stringify(index, null, 2)}\n`)
 console.log(`wrote ${out}`)
-const where = release.source.type === 'npm' ? 'npm registry' : `git ${commit.slice(0, 8)}`
+const where = `git ${commit.slice(0, 8)}`
 console.log(`  ${pkg.name}@${pkg.version} -> ${where} (${new Date(release.publishTimestamp * 1000).toISOString()})`)

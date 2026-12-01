@@ -52,9 +52,6 @@
     "verify": "node test/verify.mjs",
     "market": "node market/build-index.mjs"
   },
-  "publishConfig": {
-    "access": "public"
-  },
   "license": "MIT",
   "keywords": [
     "dsh",

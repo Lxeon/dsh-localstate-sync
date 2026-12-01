@@ -88,16 +88,18 @@ No reload is needed after changing the allowlist: a successful form save dispatc
 
 ## Releasing (maintainer)
 
-Releases go through GitHub Actions **trusted publishing**: no token, no one-time password, the runner
-exchanges an OIDC identity for the right to publish.
+The plugin is distributed from this repository at a pinned commit; there is no npm release.
+A release is one code commit plus a regenerated index:
 
-1. npmjs.com → the package → Settings → Trusted Publisher → GitHub Actions: `Organization or user:
-   Lxeon`, `Repository: dsh-localstate-sync`, `Workflow filename: release.yml`, Environment empty.
-2. Bump `version` in `package.json`, run `npm run market`, commit and push.
-3. `git tag v0.3.2 && git push origin v0.3.2` — `.github/workflows/release.yml` runs the self-check,
-   verifies the tag matches `package.json`, then `npm publish` (with provenance).
+1. Bump `version` in `package.json` (it is only a label; the version shown by markets comes from it).
+2. Commit and push the code, note the commit: `git rev-parse HEAD`.
+3. `npm run market` — the index pins that commit (the format requires a 40-hex lowercase sha).
+4. Commit `market/index.json` on its own and push.
+5. Optional: `git tag vX.Y.Z && git push origin vX.Y.Z` marks the release; it triggers nothing.
 
-Re-run by hand: Actions → release → Run workflow.
+The pinned commit is always one behind `HEAD`; that is fine, because the code at that commit is
+the complete installable package. Installs keep using
+`git+https://github.com/Lxeon/dsh-localstate-sync.git#<commit>`.
 
 ## Install
 
