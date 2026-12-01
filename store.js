@@ -33,6 +33,8 @@ export const DEFAULT_CONFIG = {
   enabled: true,
   file: 'localstate-sync/state.json',
   includePrefixes: ['dsh.'],
+  /** Prefix-namespaced private bookkeeping that must never travel. */
+  excludePrefixes: ['__dsh.'],
   includeExact: [],
   excludeExact: [],
   maxBytes: 262144,
@@ -82,6 +84,7 @@ export function normalizeConfig(raw) {
   }
   if (typeof input.file === 'string' && input.file.trim() !== '') config.file = input.file.trim()
   config.includePrefixes = stringList(input.includePrefixes, DEFAULT_CONFIG.includePrefixes)
+  config.excludePrefixes = stringList(input.excludePrefixes, DEFAULT_CONFIG.excludePrefixes)
   config.includeExact = stringList(input.includeExact, [])
   config.excludeExact = stringList(input.excludeExact, [])
   config.maxBytes = positiveInt(input.maxBytes, DEFAULT_CONFIG.maxBytes)
@@ -152,6 +155,9 @@ export function createStore(config) {
 
   const allows = (key) => {
     if (typeof key !== 'string' || key === '' || key.length > 512) return false
+    // Prefix exclusions win over both include lists: a private namespace stays
+    // out even when a broad prefix or an exact entry would otherwise match it.
+    if (config.excludePrefixes.some((prefix) => key.startsWith(prefix))) return false
     if (config.excludeExact.includes(key)) return false
     if (config.includeExact.includes(key)) return true
     return config.includePrefixes.some((prefix) => key.startsWith(prefix))

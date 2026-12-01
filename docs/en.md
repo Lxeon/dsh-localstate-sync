@@ -42,7 +42,7 @@ kept their local value.
 
 ## Configuration
 
-Open this bundle's card on the **Plugins** page and the form renders inside it (values are written into the profile's `cordis.patch.yml` patch layer, and the bundle restarts once). The equivalent YAML:
+Open **Settings** at the bottom of the sidebar and pick **Browser state sync**: the form is a settings section this bundle contributes (`settings.section`, id `localstate-sync`), so there is no need to find the bundle card on the Plugins page. Values are written into the profile's `cordis.patch.yml` patch layer, and the bundle restarts once. The equivalent YAML:
 
 ```yaml
 - insert:
@@ -50,6 +50,7 @@ Open this bundle's card on the **Plugins** page and the form renders inside it (
       name: '@leonhoy/dsh-localstate-sync'
       config:
         includePrefixes: ['dsh.']   # collect keys with these prefixes
+        excludePrefixes: ['__dsh.'] # never collect these prefixes (checked first)
         includeExact: []            # extra exact keys
         excludeExact: []            # exact keys to skip
         maxBytes: 262144            # per-value and whole-snapshot limit
@@ -64,6 +65,8 @@ Open this bundle's card on the **Plugins** page and the form renders inside it (
 The form talks to `GET/POST /api/localstate.config.v1`: GET returns the field descriptors, current values, which fields are explicitly overridden, and the resolved state-file path; POST submits only the changed fields, and the Host validates them through `configEditor` before touching the YAML, so an invalid value is rejected (`400`) before it lands. That route keeps working while the bundle is disabled (`enabled: false`), so it can be turned back on from the UI.
 
 Session-scoped and pure-UI keys (`CONVERSATION_STORE_KEY.*`, width preferences) are **not** collected by default because their names do not start with `dsh.`. Add them to `includeExact` when you want them.
+
+`excludePrefixes` is a deny list evaluated before `includeExact` and `includePrefixes`. Its default `__dsh.` covers this bundle's own revision record (`__dsh.localstate.meta.v1`) and every other private key in that namespace, so even widening `includePrefixes` (to `__`, say) cannot pull them in.
 
 A useful example: the `dsh-purge` "User notice" acknowledgement lives in `localStorage` under `dsh-purge-user-notice-v1` (value `"1"`, **not** a cookie). Its name uses hyphens, not dots, so it misses the `dsh.` prefix and the notice appears again in every new browser. Add it to `includeExact` to remember it across browsers:
 
@@ -80,7 +83,7 @@ No reload is needed after changing the allowlist: a successful form save dispatc
 - What gets persisted is another plugin's private format. An upstream schema change will feed it an old value; DSH reads its own state defensively (a parse failure drops only that key), so the worst case is one item being reset.
 - Under Desktop (`file://`) there is no `/api` channel, and the client skips itself.
 - Both routes are exact `/api` routes behind the Host's cookie authentication, and only the owner principal can read or write them. They add no permission surface.
-- The form registers on the `plugins.bundle.config` slot, keyed by the package name. On a host without a `slots` service (rare) the form does not appear; capture and restore are unaffected.
+- The form registers on the settings panel's `settings.section` slot (id `localstate-sync`, order 30, plus a matching `settings.section.icon`). On a host without a `slots` service (rare) the form does not appear; capture and restore are unaffected. The bundle card on the Plugins page no longer hosts the form.
 - Conflicts are detected on **write** only. There is no live cross-tab or cross-browser push (no `storage` listener), so the two sides converge on the next load; within one conflict the side that resends last wins — this is not a merge algorithm.
 
 ## Releasing (maintainer)

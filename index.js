@@ -21,6 +21,7 @@ export const Config = Schema.object({
   injectSnapshot: Schema.boolean().default(true).description('Restore the snapshot in the page head before the app boots. When off, values are only saved.'),
   file: Schema.string().default('localstate-sync/state.json').description('State file, relative to the DSH home.'),
   includePrefixes: Schema.array(Schema.string()).default(['dsh.']).description('Collect keys that start with one of these prefixes.'),
+  excludePrefixes: Schema.array(Schema.string()).default(['__dsh.']).description('Never collect keys that start with one of these prefixes. Checked before the include lists.'),
   includeExact: Schema.array(Schema.string()).default([]).description('Collect these exact keys in addition to the prefixes.'),
   excludeExact: Schema.array(Schema.string()).default([]).description('Never collect these exact keys.'),
   maxBytes: Schema.number().min(1024).default(262144).description('Largest accepted value and snapshot size, in bytes. A larger batch is rejected, never truncated.'),
@@ -199,6 +200,7 @@ export function apply(ctx, config) {
     prefixes: cfg.includePrefixes,
     exact: cfg.includeExact,
     exclude: cfg.excludeExact,
+    excludePrefixes: cfg.excludePrefixes,
     capture: cfg.capture,
     language: cfg.language,
   })

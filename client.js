@@ -13,12 +13,15 @@ window.__ModuleLoader__.load({
     }
 
     function defaultAllow() {
-      return { prefixes: ['dsh.'], exact: [], exclude: [] }
+      return { prefixes: ['dsh.'], exact: [], exclude: [], excludePrefixes: ['__dsh.'] }
     }
 
     function allowed(state, key) {
       if (typeof key !== 'string' || key === '' || key.length > 512) return false
       var allow = state.allow
+      for (var excluded = 0; excluded < allow.excludePrefixes.length; excluded += 1) {
+        if (allow.excludePrefixes[excluded] !== '' && key.indexOf(allow.excludePrefixes[excluded]) === 0) return false
+      }
       if (allow.exclude.indexOf(key) !== -1) return false
       if (allow.exact.indexOf(key) !== -1) return true
       for (var index = 0; index < allow.prefixes.length; index += 1) {
@@ -90,15 +93,20 @@ window.__ModuleLoader__.load({
       if (Array.isArray(config.prefixes)) next.prefixes = config.prefixes.filter(function (item) { return typeof item === 'string' })
       if (Array.isArray(config.exact)) next.exact = config.exact.filter(function (item) { return typeof item === 'string' })
       if (Array.isArray(config.exclude)) next.exclude = config.exclude.filter(function (item) { return typeof item === 'string' })
+      if (Array.isArray(config.excludePrefixes)) {
+        next.excludePrefixes = config.excludePrefixes.filter(function (item) { return typeof item === 'string' })
+      }
       state.allow = next
       if (typeof config.capture === 'boolean') state.capture = config.capture
     }
 
-    var BUNDLE_NAME = '@leonhoy/dsh-localstate-sync'
+    var SECTION_ID = 'localstate-sync'
+    var SECTION_ORDER = 30
     var CONFIG_EVENT = 'dsh-localstate:config-changed'
     var CONFIG_ROUTE = 'api/localstate.config.v1'
     var FORM_CSS = [
       '.lssync-form{display:flex;flex-direction:column;gap:16px;max-width:720px;font-size:13px;line-height:1.5;color:var(--dsw-alias-label-primary,#1f2328)}',
+      '.lssync-title{margin:0;font-size:16px;font-weight:600;line-height:24px}',
       '.lssync-lead{margin:0;color:var(--dsw-alias-label-secondary,#5b636e)}',
       '.lssync-field{display:flex;flex-direction:column;gap:6px;padding-bottom:14px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.18))}',
       '.lssync-field:last-of-type{border-bottom:none}',
@@ -162,6 +170,7 @@ window.__ModuleLoader__.load({
       injectSnapshot: '页面启动前注入快照',
       file: '状态文件（相对 DSH home）',
       includePrefixes: '采集的键前缀',
+      excludePrefixes: '永不采集的键前缀',
       includeExact: '额外采集的完整键',
       excludeExact: '永不采集的完整键',
       maxBytes: '快照总字节上限',
@@ -954,6 +963,7 @@ window.__ModuleLoader__.load({
         return h(
           'div',
           { className: 'lssync-form' },
+          h('h2', { className: 'lssync-title' }, sectionLabel()),
           h('p', { className: 'lssync-lead' }, text.lead),
           h('p', { className: 'lssync-help' }, text.stateFile + ': ' + String(body.filePath || '')),
           clashRow,
@@ -982,21 +992,60 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function registerConfigCell(ctx, React) {
+    /** Navigation name; it follows the same language rules as the form. */
+    function sectionLanguage() {
+      var chosen = configuredLanguage()
+      if (chosen === 'zh' || chosen === 'en') return chosen
+      var browser = browserLanguage()
+      if (browser !== undefined) return /^zh/i.test(browser) ? 'zh' : 'en'
+      var declared = document.documentElement.getAttribute('lang')
+      return typeof declared === 'string' && /^zh/i.test(declared) ? 'zh' : 'en'
+    }
+
+    function sectionLabel() {
+      return sectionLanguage() === 'zh' ? '浏览器状态同步' : 'Browser state sync'
+    }
+
+    /** Cylinder glyph for the settings navigation; the shell owns geometry and the active state. */
+    function createSectionIcon(React) {
+      var h = React.createElement
+      function stroke(path) {
+        return h('path', { d: path, stroke: 'currentColor', strokeWidth: 1.1 })
+      }
+      return function LocalStateSectionIcon(props) {
+        var size = props !== null && typeof props === 'object' && typeof props.size === 'number' ? props.size : 16
+        return h(
+          'svg',
+          { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true', focusable: 'false' },
+          h('ellipse', { cx: 8, cy: 4, rx: 5, ry: 2.1, stroke: 'currentColor', strokeWidth: 1.1 }),
+          stroke('M3 4v3.9c0 1.16 2.24 2.1 5 2.1s5-.94 5-2.1V4'),
+          stroke('M3 7.9v3.9c0 1.16 2.24 2.1 5 2.1s5-.94 5-2.1V7.9'),
+        )
+      }
+    }
+
+    /**
+     * The form is a page in DSH's own Settings panel now — one section beside
+     * General, Models and Plugins — instead of a cell on this bundle's card.
+     */
+    function registerConfigSection(ctx, React) {
       var slots = service(ctx, 'slots')
       if (slots === undefined || slots === null || typeof slots.register !== 'function') return
       var Component = createConfigForm(React, ctx)
-      slots.inject('plugins.bundle.config', function () {
+      slots.inject('settings.section', function () {
         return slots.register(
           {
-            name: 'plugins.bundle.config',
-            key: BUNDLE_NAME,
-            inject: function () {
-              return {}
-            },
+            name: 'settings.section',
+            id: SECTION_ID,
+            order: SECTION_ORDER,
+            label: sectionLabel,
           },
           Component,
         )
+      })
+      var Icon = createSectionIcon(React)
+      slots.inject('settings.section.icon', function () {
+        return slots.register({ name: 'settings.section.icon', id: SECTION_ID }, Icon)
       })
     }
 
@@ -1022,7 +1071,7 @@ window.__ModuleLoader__.load({
         if (typeof window === 'undefined') return
         // `ctx.slots` is a guarded service read: touching an undeclared service
         // throws, so ask the context for it explicitly and fall back quietly.
-        registerConfigCell(ctx, React)
+        registerConfigSection(ctx, React)
         registerOverlay(ctx, React)
         if (typeof localStorage === 'undefined') return
         if (location.protocol === 'file:') return
@@ -1050,7 +1099,8 @@ window.__ModuleLoader__.load({
         }
 
         var injected = globalThis.__DSH_LOCALSTATE__
-        if (injected && Array.isArray(injected.prefixes)) state.allow.prefixes = injected.prefixes
+        if (injected && injected.config) applyConfig(state, injected.config)
+        else if (injected && Array.isArray(injected.prefixes)) state.allow.prefixes = injected.prefixes
         state.known = readMeta().at
         state.base = { ...state.known }
         applySnapshot(state, injected)

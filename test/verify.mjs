@@ -86,6 +86,16 @@ check('batch accepted', first.ok === true && first.accepted.length === 2, first)
 check('disallowed key ignored', Array.isArray(first.ignored) && first.ignored[0] === 'CONVERSATION_STORE_KEY.abc', first.ignored)
 check('revisions are monotonic per key', first.accepted[0][1] === 1 && first.accepted[1][1] === 2, first.accepted)
 
+// The default exclusion prefix covers this plugin's own bookkeeping key, which
+// lives next to the synced values but must never travel.
+const prefixConfig = normalizeConfig({ includePrefixes: ['dsh.', '__dsh.'] })
+const prefixStore = createStore(prefixConfig)
+const prefixBatch = prefixStore.applyChanges({ '__dsh.localstate.meta.v1': '{"at":{}}' })
+check('an excluded prefix stays out even when a prefix would include it', prefixBatch.ok === true && prefixBatch.ignored.includes('__dsh.localstate.meta.v1'), prefixBatch)
+const openedConfig = normalizeConfig({ includePrefixes: ['dsh.', '__dsh.'], excludePrefixes: [] })
+check('clearing excludePrefixes lets the private prefix through', createStore(openedConfig).allows('__dsh.localstate.meta.v1') === true)
+check('excludePrefixes default is the private namespace', normalizeConfig({}).excludePrefixes.join(',') === '__dsh.', normalizeConfig({}).excludePrefixes)
+
 const del = store.applyChanges({ 'dsh.sidebar-right.v1.s1': null })
 check('deletion becomes a tombstone', del.ok === true && store.snapshot().keys['dsh.sidebar-right.v1.s1'].del === true, store.snapshot().keys)
 
@@ -180,15 +190,16 @@ check('config route registered beside the data route', configRoute !== undefined
 
 const { fieldDescriptors } = await import('../index.js')
 const fields = fieldDescriptors()
-check('descriptors cover every config field', fields.length === 11 && fields[0].name === 'enabled' && fields[10].name === 'language', fields.map((field) => field.name))
+check('descriptors cover every config field', fields.length === 12 && fields[0].name === 'enabled' && fields[11].name === 'language', fields.map((field) => field.name))
 check('descriptors carry kind and description', fields[0].kind === 'boolean' && fields[0].description.includes('Turn the whole bundle off') && fields[4].kind === 'array' && fields[4].item === 'string', fields.slice(0, 5))
-check('numeric descriptors carry their minimum', fields[7].min === 1024 && fields[7].default === 262144, fields[7])
+check('the exclusion prefix field is an array with its default', fields[5].name === 'excludePrefixes' && fields[5].kind === 'array' && fields[5].item === 'string' && JSON.stringify(fields[5].default) === '["__dsh."]', fields[5])
+check('numeric descriptors carry their minimum', fields[8].min === 1024 && fields[8].default === 262144, fields[8])
 const languageField = fields.find((field) => field.name === 'language')
 check('the language field is a union with its literals', languageField?.kind === 'union' && languageField.default === 'auto' && JSON.stringify(languageField.options) === '["auto","en","zh"]', languageField)
 
 const configGet = await configRoute.fetch(new Request('http://127.0.0.1:3080/api/localstate.config.v1', { method: 'GET' }))
 const configGetBody = await configGet.json()
-check('config GET reports values, fields and writability', configGet.status === 200 && configGetBody.ok === true && configGetBody.writable === true && configGetBody.values.maxKeys === 2000 && configGetBody.fields.length === 11, { status: configGet.status, writable: configGetBody.writable })
+check('config GET reports values, fields and writability', configGet.status === 200 && configGetBody.ok === true && configGetBody.writable === true && configGetBody.values.maxKeys === 2000 && configGetBody.fields.length === 12, { status: configGet.status, writable: configGetBody.writable })
 check('config GET reports the resolved file path', configGetBody.filePath === join(home, 'localstate-sync/state.json'), configGetBody.filePath)
 check('config GET marks the explicit override keys', Array.isArray(configGetBody.explicit) && configGetBody.explicit.includes('includePrefixes'), configGetBody.explicit)
 
@@ -359,15 +370,22 @@ const clientCtx = {
   effect(fn) { fn(); return () => {} },
 }
 bundle.apply(clientCtx)
-const injectCall = cells.find((entry) => entry.name === 'plugins.bundle.config')
-check('client injects into the bundle config slot', injectCall !== undefined, cells.map((entry) => entry.name))
-injectCall.callback()
-const cell = cells.find((entry) => entry.definition !== undefined)
-check('config cell is keyed by the package name', cell?.definition.name === 'plugins.bundle.config' && cell?.definition.key === '@leonhoy/dsh-localstate-sync', cell?.definition)
-check('config cell exposes a component', typeof cell.Component === 'function')
-const rendered = cell.Component({ view: 'page' })
+const sectionInject = cells.find((entry) => entry.name === 'settings.section' && entry.callback !== undefined)
+check('client injects the form into the settings section slot', sectionInject !== undefined, cells.map((entry) => entry.name))
+sectionInject.callback()
+const cell = cells.find((entry) => entry.definition?.name === 'settings.section')
+check('settings section is keyed by the plugin id', cell?.definition.id === 'localstate-sync', cell?.definition)
+check('settings section label is a live thunk', typeof cell?.definition.label === 'function', cell?.definition.label)
+check('settings section exposes a component', typeof cell.Component === 'function')
+const rendered = cell.Component({ close: () => {} })
 check('config form renders its loading state', rendered.type === 'p', rendered.type)
 check('config form renders nothing in summary view', cell.Component({ view: 'summary' }) === null)
+const iconInject = cells.find((entry) => entry.name === 'settings.section.icon' && entry.callback !== undefined)
+check('client also contributes a section icon', iconInject !== undefined, cells.map((entry) => entry.name))
+iconInject.callback()
+const icon = cells.find((entry) => entry.definition?.name === 'settings.section.icon')
+check('icon registration matches the section id', icon?.definition.id === 'localstate-sync', icon?.definition)
+check('icon renders at the requested size', icon.Component({ size: 16, active: true }).type === 'svg', icon.Component({ size: 16, active: true }))
 check('capture patch installs on the page', sandbox.__DSH_LOCALSTATE_CAPTURE__ === true, sandbox.__DSH_LOCALSTATE_CAPTURE__)
 
 // ---------------------------------------------------------------- client write conflicts

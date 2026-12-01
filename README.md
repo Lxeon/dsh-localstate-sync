@@ -39,7 +39,7 @@ English: [docs/en.md](docs/en.md)
 
 ## 配置
 
-在 **Plugins** 页打开本插件卡片，配置表单直接渲染在卡片里（值写回 profile 的 `cordis.patch.yml` 补丁层，改完插件会重启一次）。等价的 YAML：
+打开侧边栏底部的 **设置**，左侧导航选 **浏览器状态同步**：配置表单是本插件贡献的一个设置分区（`settings.section`，id `localstate-sync`），不用先进 Plugins 页找插件卡片。值写回 profile 的 `cordis.patch.yml` 补丁层，改完插件会重启一次。等价的 YAML：
 
 ```yaml
 - insert:
@@ -47,6 +47,7 @@ English: [docs/en.md](docs/en.md)
       name: '@leonhoy/dsh-localstate-sync'
       config:
         includePrefixes: ['dsh.']   # 采集这些前缀的键
+        excludePrefixes: ['__dsh.'] # 永不采集这些前缀的键（先于 include 判断）
         includeExact: []            # 额外采集的完整键名
         excludeExact: []            # 永不采集的完整键名
         maxBytes: 262144            # 单值与整份快照的上限（字节）
@@ -61,6 +62,8 @@ English: [docs/en.md](docs/en.md)
 表单走的是 `GET/POST /api/localstate.config.v1`：GET 返回字段描述、当前值、哪些字段是被显式覆盖的、以及解析后的状态文件路径；POST 只提交改动过的字段，Host 先用 `configEditor` 校验再写 YAML，非法值会在落盘前被拒（`400`）。这个路由在插件被停用（`enabled: false`）时仍然可用，所以关掉了也能在界面上重新打开。
 
 默认**不**收 `CONVERSATION_STORE_KEY.*`、宽度偏好这类会话级/纯 UI 的键，因为它们的键名不以 `dsh.` 开头；需要时显式加进 `includeExact`。
+
+`excludePrefixes` 是黑名单前缀，判断顺序在 `includeExact` 和 `includePrefixes` 之前：默认的 `__dsh.` 覆盖本插件自己的版本记录 `__dsh.localstate.meta.v1`，也挡住 `__dsh.` 命名空间下的其它私有键。即使把 `includePrefixes` 放宽到 `__` 这种更宽的前缀，这些键也不会被采集。
 
 显式收集的典型例子：`dsh-purge` 的“用户须知”确认状态存在 `localStorage` 的 `dsh-purge-user-notice-v1`（值是 `"1"`，**不是 cookie**）。它的键名里是连字符而不是点，命中不了 `dsh.` 前缀，所以在新浏览器里会再弹一次。把它加进 `includeExact` 即可跨浏览器记住：
 
@@ -77,7 +80,7 @@ English: [docs/en.md](docs/en.md)
 - 持久化的是别人插件的私有格式。上游改了 schema 就会吃进旧值；DSH 侧读取是防御式的（解析失败只清自己那个键），所以最坏情况是该项被重置。
 - Desktop（`file://`）下没有 `/api` 通道，客户端会跳过自己。
 - 两个路由都是 `/api` 下的精确路由，由 Host 的 cookie 鉴权保护，只有 owner principal 能读写；不新增权限面。
-- 配置表单注册在 `plugins.bundle.config` slot 上，键名就是包名。宿主若没有 `slots` 服务（极少见），表单不出现，采集与恢复不受影响。
+- 配置表单注册在设置面板的 `settings.section` slot 上（id `localstate-sync`，order 30，外加同 id 的 `settings.section.icon`）。宿主若没有 `slots` 服务（极少见），表单不出现，采集与恢复不受影响；插件页的卡片不再承载表单。
 - 冲突只在**写入**时判定。没有跨标签页/跨浏览器的实时推送（不监听 `storage` 事件），两边要下次加载才收敛；同一次冲突里保留的那方由重发顺序决定，不是合并算法。
 
 ## 发布（维护者）
