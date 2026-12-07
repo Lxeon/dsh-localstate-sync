@@ -649,8 +649,11 @@ window.__ModuleLoader__.load({
         return String(value)
       }
 
-      function asList(text) {
-        return String(text)
+      // Array fields are edited as raw text, never as a parsed array: a draft that
+      // already holds `['a']` joins back to `a`, so the newline just typed would be
+      // swallowed on the re-render and the caret could never reach the second line.
+      function asList(value) {
+        return asText(value)
           .split(/[\n,]/)
           .map(function (item) {
             return item.trim()
@@ -658,6 +661,13 @@ window.__ModuleLoader__.load({
           .filter(function (item) {
             return item !== ''
           })
+      }
+
+      function sameFieldValue(field, left, right) {
+        if (field !== undefined && field.kind === 'array') {
+          return JSON.stringify(asList(left)) === JSON.stringify(asList(right))
+        }
+        return JSON.stringify(left) === JSON.stringify(right)
       }
 
       return function LocalStateConfigForm(props) {
@@ -733,10 +743,12 @@ window.__ModuleLoader__.load({
           say('', false)
         }
 
-        function changes(values) {
+        function changes(values, fields) {
           var out = {}
           Object.keys(draft).forEach(function (name) {
-            if (JSON.stringify(draft[name]) !== JSON.stringify(values[name])) out[name] = draft[name]
+            var field = fields ? fields[name] : undefined
+            if (sameFieldValue(field, draft[name], values[name])) return
+            out[name] = field !== undefined && field.kind === 'array' ? asList(draft[name]) : draft[name]
           })
           return out
         }
@@ -764,15 +776,15 @@ window.__ModuleLoader__.load({
         function save() {
           if (info.status !== 'ready' || busy) return
           var values = info.body.values || {}
-          var payload = changes(values)
-          if (Object.keys(payload).length === 0) {
-            say(text.pending, false)
-            return
-          }
           var fields = {}
           info.body.fields.forEach(function (field) {
             fields[field.name] = field
           })
+          var payload = changes(values, fields)
+          if (Object.keys(payload).length === 0) {
+            say(text.pending, false)
+            return
+          }
           // An emptied number box lands as `undefined`, which JSON drops entirely, so
           // a "cleared" numeric field could never round-trip. Express clearing as a
           // reset to the field's default; anything left undefined is not sent at all.
@@ -897,7 +909,8 @@ window.__ModuleLoader__.load({
               rows: 4,
               value: asText(value),
               onChange: function (event) {
-                edit(field.name, asList(event.target.value))
+                // Keep the raw text in the draft; `asList` runs at save time.
+                edit(field.name, event.target.value)
               },
             })
           } else if (field.kind === 'union' && Array.isArray(field.options) && field.options.length > 0) {

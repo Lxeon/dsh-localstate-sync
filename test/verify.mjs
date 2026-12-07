@@ -298,6 +298,8 @@ const loaded = {}
 const styles = []
 const requests = []
 const replies = []
+// Set once the settings-form checks run; until then the config route keeps answering 503.
+let configBody
 const sandbox = {
   document: {
     baseURI: 'http://127.0.0.1:3080/',
@@ -311,8 +313,19 @@ const sandbox = {
   navigator: { language: 'zh-CN' },
   location: { protocol: 'http:' },
   fetch: async (url, init) => {
-    requests.push({ url, method: init?.method ?? 'GET', body: init?.body })
-    if ((init?.method ?? 'GET') !== 'POST') return { ok: false, status: 503, json: async () => ({}) }
+    const method = init?.method ?? 'GET'
+    requests.push({ url, method, body: init?.body })
+    if (String(url).includes('/api/localstate.config.v1')) {
+      if (configBody === undefined) return { ok: false, status: 503, json: async () => ({}) }
+      if (method === 'POST') {
+        const sent = JSON.parse(init.body).config ?? {}
+        Object.assign(configBody.values, sent)
+        for (const name of Object.keys(sent)) if (!configBody.explicit.includes(name)) configBody.explicit.push(name)
+        return { ok: true, status: 200, json: async () => ({ ok: true }) }
+      }
+      return { ok: true, status: 200, json: async () => configBody }
+    }
+    if (method !== 'POST') return { ok: false, status: 503, json: async () => ({}) }
     const next = replies.shift()
     if (next === undefined) return { ok: true, status: 200, json: async () => ({ ok: true, seq: 99, accepted: [], conflicts: [] }) }
     return { ok: true, status: 200, json: async () => next }
@@ -350,10 +363,37 @@ sandbox.removeEventListener = () => {}
 runInContext(clientText, createContext(sandbox))
 check('client bundle registers itself with the loader', loaded.definition?.id === '@leonhoy/dsh-localstate-sync', loaded.definition?.id)
 
-const ReactShim = {
+// A hook store good enough to re-render the settings form by hand: each call to
+// the component function replays its hooks from the store, so a setter followed by
+// another render behaves like React's own state update.
+const hookState = { cursor: 0, slots: [], ran: new Set() }
+function resetHooks() {
+  hookState.cursor = 0
+}
+function clearHooks() {
+  hookState.cursor = 0
+  hookState.slots = []
+  hookState.ran = new Set()
+}const ReactShim = {
   createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
-  useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
-  useEffect: () => {},
+  useState(initial) {
+    const index = hookState.cursor++
+    // Pin the array, not just the index: a clear() during an in-flight fetch must not
+    // let the old render's setter write into the fresh hook store.
+    const slots = hookState.slots
+    if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial
+    const set = (next) => {
+      const previous = slots[index]
+      slots[index] = typeof next === 'function' ? next(previous) : next
+    }
+    return [slots[index], set]
+  },
+  useEffect(fn) {
+    const index = hookState.cursor++
+    if (hookState.ran.has(index)) return
+    hookState.ran.add(index)
+    fn()
+  },
 }
 const bundle = loaded.definition.factory((name) => {
   if (name === 'react') return ReactShim
@@ -377,8 +417,10 @@ const cell = cells.find((entry) => entry.definition?.name === 'settings.section'
 check('settings section is keyed by the plugin id', cell?.definition.id === 'localstate-sync', cell?.definition)
 check('settings section label is a live thunk', typeof cell?.definition.label === 'function', cell?.definition.label)
 check('settings section exposes a component', typeof cell.Component === 'function')
+resetHooks()
 const rendered = cell.Component({ close: () => {} })
 check('config form renders its loading state', rendered.type === 'p', rendered.type)
+resetHooks()
 check('config form renders nothing in summary view', cell.Component({ view: 'summary' }) === null)
 const iconInject = cells.find((entry) => entry.name === 'settings.section.icon' && entry.callback !== undefined)
 check('client also contributes a section icon', iconInject !== undefined, cells.map((entry) => entry.name))
@@ -387,6 +429,7 @@ const icon = cells.find((entry) => entry.definition?.name === 'settings.section.
 check('icon registration matches the section id', icon?.definition.id === 'localstate-sync', icon?.definition)
 check('icon renders at the requested size', icon.Component({ size: 16, active: true }).type === 'svg', icon.Component({ size: 16, active: true }))
 check('capture patch installs on the page', sandbox.__DSH_LOCALSTATE_CAPTURE__ === true, sandbox.__DSH_LOCALSTATE_CAPTURE__)
+
 
 // ---------------------------------------------------------------- client write conflicts
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -502,6 +545,65 @@ check('the restored key is sent as a guarded change', bootPost !== undefined && 
 // instead of a private DOM stack appended to document.body.
 check('client mounts its overlay on the built-in shell.overlay seat', clientText.includes("slots.inject('shell.overlay'") && clientText.includes("name: 'shell.overlay'"), 'overlay registration')
 check('overlay no longer appends a private toast host to document.body', !clientText.includes('__dsh_localstate_toasts') && !clientText.includes('NOTICE_HOST_ID'), 'no body-appended toast host')
+
+// ------------------------------------------------------- config form: array fields
+// Every array field is edited as free text. Keeping the parsed array in the draft
+// would collapse `a\n` back to `a` on the next render, so Enter could never start a
+// second line — the form was shipped that way once.
+configBody = {
+  ok: true,
+  filePath: '/tmp/localstate-sync/state.json',
+  writable: true,
+  explicit: [],
+  fields,
+  values: Object.fromEntries(fields.map((field) => [field.name, field.default])),
+}
+clearHooks()
+const pendingForm = cell.Component({ close: () => {} })
+check('config form starts on the loading placeholder', pendingForm.type === 'p', pendingForm.type)
+await new Promise((resolve) => setTimeout(resolve, 20))
+resetHooks()
+const form = cell.Component({ close: () => {} })
+
+const collect = (node, predicate, found = []) => {
+  if (node === null || node === undefined || typeof node !== 'object') return found
+  if (Array.isArray(node)) {
+    for (const child of node) collect(child, predicate, found)
+    return found
+  }
+  if (predicate(node)) found.push(node)
+  collect(node.children, predicate, found)
+  return found
+}
+const textareas = collect(form, (node) => node.props?.className === 'lssync-area')
+check('array fields render as textareas', textareas.length === 4, textareas.map((node) => node.props?.value))
+check('an array field lists one entry per line', textareas[0]?.props.value === 'dsh.', textareas[0]?.props.value)
+check(
+  'each array field carries the per-line hint',
+  collect(form, (node) => String(node.children?.[0] ?? '').includes('每行一个条目')).length === 4,
+)
+
+textareas[0].props.onChange({ target: { value: 'dsh.\n' } })
+resetHooks()
+const afterEnter = collect(cell.Component({ close: () => {} }), (node) => node.props?.className === 'lssync-area')
+check('pressing enter keeps the newline in an array field', afterEnter[0]?.props.value === 'dsh.\n', afterEnter[0]?.props.value)
+
+afterEnter[0].props.onChange({ target: { value: 'dsh.\n__extra' } })
+resetHooks()
+const editedForm = cell.Component({ close: () => {} })
+const edited = collect(editedForm, (node) => node.props?.className === 'lssync-area')
+check('a second line survives the re-render too', edited[0]?.props.value === 'dsh.\n__extra', edited[0]?.props.value)
+
+const saveButton = collect(editedForm, (node) => node.props?.className === 'lssync-button')[0]
+saveButton.props.onClick()
+const formConfigPost = requests.filter((entry) => entry.method === 'POST' && entry.url.includes('/api/localstate.config.v1')).at(-1)
+const sentConfig = formConfigPost === undefined ? undefined : JSON.parse(formConfigPost.body).config
+check(
+  'the textarea draft is split into a list only when it is saved',
+  JSON.stringify(sentConfig?.includePrefixes) === JSON.stringify(['dsh.', '__extra']),
+  sentConfig,
+)
+check('saving sends only the edited field', Object.keys(sentConfig ?? {}).join(',') === 'includePrefixes', sentConfig)
 
 rmSync(home, { recursive: true, force: true })
 const failed = checks.filter((entry) => entry.ok !== true)
