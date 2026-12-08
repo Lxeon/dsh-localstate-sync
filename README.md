@@ -85,13 +85,14 @@ English: [docs/en.md](docs/en.md)
 
 ## 发布（维护者）
 
-插件源就是本仓库的固定提交，不再发布 npm 包。一次「发版」= 一个代码提交 + 一份重建的索引：
+安装源是本仓库的固定提交；npm 上仍会同步发一份，因为社区目录 awesome-dsh-plugin 的版本号只读 registry 的 `dist-tags.latest`，读不到固定提交那条链路。一次「发版」：
 
-1. 改 `package.json` 的 `version`（只作标识，索引和市场展示的版本号取自它）。
+1. 改 `package.json` 的 `version`。
 2. 提交并推送代码，记下提交号：`git rev-parse HEAD`。
 3. `npm run market` —— 索引钉到该提交（格式要求 40 位小写 hex）。
 4. 单独提交 `market/index.json` 并推送。
-5. 可选：`git tag vX.Y.Z && git push origin vX.Y.Z`，只是标记，不触发任何发布流程。
+5. `git tag vX.Y.Z && git push origin vX.Y.Z` —— tag 触发 `.github/workflows/release.yml`，走 trusted publishing（OIDC）自动 `npm publish`，不需要 token、也不需要 OTP。
+6. 社区目录每天 02:23 UTC 重建一次（`PROBE_ALL` 重新查 registry），次日那张卡的版本号才会跟上；安装命令仍是 `dsh plugin --profile web add @leonhoy/dsh-localstate-sync`。
 
 索引钉的提交总比 `HEAD` 早一个提交，这不影响安装：那个提交里的代码就是完整可装的包。
 安装命令仍然是 `git+https://github.com/Lxeon/dsh-localstate-sync.git#<commit>`。
