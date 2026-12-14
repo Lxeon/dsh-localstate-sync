@@ -49,15 +49,15 @@
       },
       "versions": [
         {
-          "version": "0.5.1",
-          "publishTimestamp": 1796645822,
+          "version": "0.5.2",
+          "publishTimestamp": 1797236680,
           "source": {
             "type": "git",
             "url": "https://github.com/Lxeon/dsh-localstate-sync.git",
-            "commit": "fb47d2208174f6334c02d45c9f303f22b59c74f0"
+            "commit": "c49cda6ae19c5cc7150c0516a0bfc9d4062a3fa6"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.5"
+            "dsh": "^0.2.2-rc.5 || ^0.3.0-rc.1"
           }
         }
       ]
