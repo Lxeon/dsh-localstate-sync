@@ -1,6 +1,6 @@
 {
   "name": "@leonhoy/dsh-localstate-sync",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "type": "module",
   "description": "Persist browser localStorage state into a JSON file under the DSH home and restore it before the page boots.",
   "dependencies": {
@@ -14,7 +14,7 @@
     "./icon": "./icon.svg"
   },
   "engines": {
-    "dsh": "^0.2.2-rc.5"
+    "dsh": "^0.2.2-rc.5 || ^0.3.0-rc.1"
   },
   "files": [
     "index.js",
